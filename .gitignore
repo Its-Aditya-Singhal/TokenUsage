@@ -1,0 +1,10 @@
+.build/
+build/
+*.app
+.DS_Store
+bin/
+obj/
+*.zip
+.vs/
+*.user
+snapshots/

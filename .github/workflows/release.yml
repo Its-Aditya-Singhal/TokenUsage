@@ -1,0 +1,60 @@
+name: Build and release
+
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  macos:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build universal app
+        run: ./macos/build.sh --universal
+      - name: Zip
+        run: ditto -c -k --keepParent macos/build/TokenUsage.app TokenUsage-macos.zip
+      - uses: actions/upload-artifact@v4
+        with:
+          name: TokenUsage-macos
+          path: TokenUsage-macos.zip
+
+  windows:
+    runs-on: windows-latest
+    strategy:
+      matrix:
+        arch: [x64, arm64]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '8.0.x'
+      - name: Publish
+        run: dotnet publish windows/TokenUsage/TokenUsage.csproj -c Release -r win-${{ matrix.arch }} -o out
+      - name: Zip
+        shell: pwsh
+        run: Compress-Archive -Path out/* -DestinationPath TokenUsage-windows-${{ matrix.arch }}.zip
+      - uses: actions/upload-artifact@v4
+        with:
+          name: TokenUsage-windows-${{ matrix.arch }}
+          path: TokenUsage-windows-${{ matrix.arch }}.zip
+
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [macos, windows]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          merge-multiple: true
+      - name: Publish release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" TokenUsage-*.zip \
+            --repo "$GITHUB_REPOSITORY" --title "Token Usage $GITHUB_REF_NAME" --generate-notes
