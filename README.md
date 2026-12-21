@@ -2,8 +2,6 @@
   <img src="docs/images/hero.png" alt="Token Usage: a sidebar of rings on the right edge of the screen, one per model, with a card showing Claude Opus 5.5 at $71.60 spent and $28.40 left" width="100%">
 </p>
 
-<h1 align="center">Token Usage</h1>
-
 <p align="center">
   A small edge-of-screen widget that shows what your AI coding tools are costing you.<br>
   <b>macOS</b> and <b>Windows</b> · reads <b>Claude Code</b> and <b>OpenAI Codex</b> logs · no network, no account
