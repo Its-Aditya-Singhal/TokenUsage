@@ -19,6 +19,8 @@
     <InvariantGlobalization>true</InvariantGlobalization>
     <SatelliteResourceLanguages>en</SatelliteResourceLanguages>
     <TieredPGO>true</TieredPGO>
+    <!-- WPF takes its DPI awareness from the manifest; this WinForms hint does not apply. -->
+    <NoWarn>$(NoWarn);WFAC010</NoWarn>
   </PropertyGroup>
 
   <!-- dotnet publish -c Release -r win-x64 (or win-arm64) gives one self-contained TokenUsage.exe -->
