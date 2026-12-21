@@ -1,6 +1,29 @@
-# Token Usage
+<p align="center">
+  <img src="docs/images/hero.png" alt="Token Usage: a sidebar of rings on the right edge of the screen, one per model, with a card showing Claude Opus 5.5 at $71.60 spent and $28.40 left" width="100%">
+</p>
 
-A small edge-of-screen widget that shows what your AI coding tools are costing you, for **macOS** and **Windows**.
+<h1 align="center">Token Usage</h1>
+
+<p align="center">
+  A small edge-of-screen widget that shows what your AI coding tools are costing you.<br>
+  <b>macOS</b> and <b>Windows</b> · reads <b>Claude Code</b> and <b>OpenAI Codex</b> logs · no network, no account
+</p>
+
+<p align="center">
+  <a href="https://github.com/Its-Aditya-Singhal/TokenUsage/releases/latest"><img src="https://img.shields.io/github/v/release/Its-Aditya-Singhal/TokenUsage?label=release" alt="Latest release"></a>
+  <a href="https://github.com/Its-Aditya-Singhal/TokenUsage/actions/workflows/release.yml"><img src="https://github.com/Its-Aditya-Singhal/TokenUsage/actions/workflows/release.yml/badge.svg" alt="Build"></a>
+  <img src="https://img.shields.io/badge/macOS-14%2B-black" alt="macOS 14+">
+  <img src="https://img.shields.io/badge/Windows-10%20%7C%2011-0078D4" alt="Windows 10 and 11">
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-green" alt="MIT license"></a>
+</p>
+
+<p align="center">
+  <a href="#install">Install</a> ·
+  <a href="#using-it">Using it</a> ·
+  <a href="docs/how-it-works.md">How it works</a> ·
+  <a href="docs/troubleshooting.md">Troubleshooting</a> ·
+  <a href="AGENTS.md">For AI agents</a>
+</p>
 
 A thin black tab sits on the right edge of your main screen. Hover it and a sidebar of rings slides out, one per model, each showing how much of that model's budget you have used. Hover a ring for spend and what's left; click it to keep it open. The gear opens settings.
 
@@ -53,12 +76,65 @@ Paste this into Claude Code, Codex, Cursor or any agent that can run commands:
 
 ## Using it
 
-- **Open:** move the pointer to the right edge of your main screen, a little above the middle.
-- **Details:** hover a ring to see what you've spent and what's left of its budget.
+<table>
+  <tr>
+    <td align="center" width="25%"><img src="docs/images/collapsed.png" alt="Collapsed: a thin black tab on the screen edge"></td>
+    <td align="center" width="25%"><img src="docs/images/sidebar.png" alt="Sidebar open with five rings"></td>
+    <td align="center" width="25%"><img src="docs/images/hover.png" alt="Hovering a ring shows a card with spent and left"></td>
+    <td align="center" width="25%"><img src="docs/images/pinned.png" alt="A pinned card stays open"></td>
+  </tr>
+  <tr>
+    <td align="center"><b>Resting</b><br><sub>a thin tab on the right edge</sub></td>
+    <td align="center"><b>Open</b><br><sub>point at the tab</sub></td>
+    <td align="center"><b>Hover a ring</b><br><sub>spent and left</sub></td>
+    <td align="center"><b>Click to pin</b><br><sub>stays open until you click again</sub></td>
+  </tr>
+</table>
+
+- **Open:** move the pointer to the right edge of your main screen, a little above the middle. Move away and it tucks back in.
+- **Details:** hover a ring to see what you've spent and what's left of its budget. Over budget turns the number red and shows how much over.
 - **Pin:** click a ring (or the pin on its card) to keep the sidebar open.
-- **Settings:** click the gear under the rings.
-  - **Sidebar:** what the rings show (percent, money and percent, or tokens), data source, period and currency. Also *Open at login* and *Quit*.
-  - **Token costs:** a per-model table, token counts and unit prices, and editable rates and budgets.
+- **Settings:** click the gear under the rings. On Windows the tray icon (possibly under the `^` arrow) also has Settings and Quit.
+
+### What the rings show
+
+<table>
+  <tr>
+    <td align="center"><img src="docs/images/ring-percent.png" alt="Rings labelled with percent of budget" width="130"></td>
+    <td align="center"><img src="docs/images/ring-money.png" alt="Rings labelled with money spent and percent" width="130"></td>
+    <td align="center"><img src="docs/images/ring-tokens.png" alt="Rings labelled with token counts" width="130"></td>
+  </tr>
+  <tr>
+    <td align="center"><b>Percent</b><br><sub>share of budget</sub></td>
+    <td align="center"><b>$ and %</b><br><sub>spend, then share</sub></td>
+    <td align="center"><b>Tokens</b><br><sub>tokens used</sub></td>
+  </tr>
+</table>
+
+The ring fills with the share of the model's budget used in the chosen period. Each model keeps its own colour; Claude models show an asterisk and OpenAI models a hexagon.
+
+### Settings
+
+<table>
+  <tr>
+    <td align="center" width="50%"><img src="docs/images/settings-sidebar.png" alt="Sidebar settings: ring labels, data source, period, currency, open at login"></td>
+    <td align="center" width="50%"><img src="docs/images/settings-costs.png" alt="Token costs: per-model used, spent and left with a total"></td>
+  </tr>
+  <tr>
+    <td><b>Sidebar</b> · what the rings show, where the numbers come from (Demo, Manual, Live feed), the period (today, last 7 or 30 days), the currency, <i>Open at login</i> and <i>Quit</i>.</td>
+    <td><b>Token costs</b> · every model's share of budget, spend and what's left, with a total.</td>
+  </tr>
+  <tr>
+    <td align="center"><img src="docs/images/costs-details.png" alt="Token usage and unit prices per model"></td>
+    <td align="center"><img src="docs/images/costs-edit.png" alt="Editing a model's rates, visibility and budget"></td>
+  </tr>
+  <tr>
+    <td><b>Token usage and unit prices</b> · tokens per kind (input, cache write, cache hit, output) next to the price per million tokens used for each.</td>
+    <td><b>Edit rates and token mix</b> · change any model's prices and budget, or hide it from the sidebar. In Manual mode you also type token counts here.</td>
+  </tr>
+</table>
+
+Changes apply when you press **Save** (or Enter). Esc closes settings without saving.
 
 ### Data sources
 
@@ -68,7 +144,11 @@ Paste this into Claude Code, Codex, Cursor or any agent that can run commands:
 | Manual | Token counts you type in per model. |
 | Demo | Sample data with 10× example rates. |
 
-Spend is an estimate at API list prices. Subscription plans (Claude Pro/Max, ChatGPT Plus/Pro) are billed differently, so treat it as "what this would cost on the API". Budgets are per 30 days ($100 per model by default) and scale with the period you pick. Unknown models are added automatically; set their price under *Token costs → Edit rates and token mix*.
+Spend is an estimate at API list prices. Subscription plans (Claude Pro/Max, ChatGPT Plus/Pro) are billed differently, so treat it as "what this would cost on the API". Budgets are per 30 days ($100 per model by default) and scale with the period you pick. Unknown models are added automatically at $0; set their price under *Token costs → Edit rates and token mix*.
+
+[How it works](docs/how-it-works.md) explains exactly which log fields are read and how each request is priced. Something off? See [Troubleshooting](docs/troubleshooting.md).
+
+> The screenshots use made-up sample numbers, not anyone's real usage.
 
 ## Uninstall
 
@@ -106,6 +186,14 @@ dotnet publish windows/TokenUsage -c Release -r win-x64 -o out   # one self-cont
 | `windows/` | C# / WPF app on .NET 8 (no dependencies) |
 | `install.sh`, `install.ps1` | One-line installers |
 | `.github/workflows/` | Builds both apps and publishes releases on `v*` tags |
+| `docs/` | Guides and the README images |
+
+The README images come from the macOS app itself. `TOKENUSAGE_SNAPSHOT=<folder>` renders each state to a 2× PNG using sample numbers and a throwaway settings store, so it never touches your logs or settings:
+
+```bash
+swift build -c release --package-path macos
+TOKENUSAGE_SNAPSHOT=/tmp/shots "$(swift build -c release --package-path macos --show-bin-path)/TokenUsage"
+```
 
 ## Privacy
 

@@ -69,9 +69,19 @@ struct Settings: Codable, Equatable, Sendable {
 
     private static let key = "settings.v1"
 
+    /// Snapshot runs (TOKENUSAGE_SNAPSHOT) use a throwaway store so they never touch real settings.
+    private static let defaults: UserDefaults = {
+        let suite = "app.tokenusage.snapshot"
+        if ProcessInfo.processInfo.environment["TOKENUSAGE_SNAPSHOT"] != nil, let d = UserDefaults(suiteName: suite) {
+            d.removePersistentDomain(forName: suite)
+            return d
+        }
+        return .standard
+    }()
+
     static func load() -> Settings {
         var s = Settings()
-        if let data = UserDefaults.standard.data(forKey: key),
+        if let data = defaults.data(forKey: key),
            let saved = try? JSONDecoder().decode(Settings.self, from: data) {
             s = saved
             // Pick up catalog models added in newer versions.
@@ -84,7 +94,7 @@ struct Settings: Codable, Equatable, Sendable {
 
     func save() {
         if let data = try? JSONEncoder().encode(self) {
-            UserDefaults.standard.set(data, forKey: Settings.key)
+            Settings.defaults.set(data, forKey: Settings.key)
         }
     }
 }
