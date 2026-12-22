@@ -1,5 +1,6 @@
 using System;
 using System.Threading;
+using System.Threading.Tasks;
 using System.Windows;
 using Drawing = System.Drawing;
 using Forms = System.Windows.Forms;
@@ -15,10 +16,17 @@ public static class Program
         if (!first) return 0;
 
         var app = new Application { ShutdownMode = ShutdownMode.OnExplicitShutdown };
+        // A widget should survive a one-off failure (a clipboard or display hiccup) instead of vanishing.
+        app.DispatcherUnhandledException += (_, e) => e.Handled = true;
+        TaskScheduler.UnobservedTaskException += (_, e) => e.SetObserved();
         var model = new AppModel();
         var window = new MainWindow(model);
         using var tray = MakeTray(model);
-        app.Exit += (_, _) => tray.Visible = false;
+        app.Exit += (_, _) =>
+        {
+            tray.Visible = false;
+            model.Dispose();
+        };
 
         window.Show();
         model.Start();
@@ -28,6 +36,7 @@ public static class Program
     static Forms.NotifyIcon MakeTray(AppModel model)
     {
         var menu = new Forms.ContextMenuStrip();
+        menu.Items.Add("Insights", null, (_, _) => model.OpenInsights());
         menu.Items.Add("Settings", null, (_, _) => model.OpenSettings());
         menu.Items.Add("Refresh", null, (_, _) => model.Refresh());
         menu.Items.Add(new Forms.ToolStripSeparator());

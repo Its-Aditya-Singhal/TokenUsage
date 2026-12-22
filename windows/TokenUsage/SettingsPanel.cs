@@ -198,6 +198,14 @@ public sealed class SettingsPanel : Border
             Enum.GetValues<Period>().Select(p => (p, p.Title())).ToArray(), v => d.Period = v)));
         Add(Section("Currency", Pills(d.Currency,
             Currency.All.Select(c => (c.Code, $"{c.Symbol} {c.Code}")).ToArray(), v => d.Currency = v)));
+        Add(Section("Screen", Pills(d.Screen, new[]
+        {
+            (ScreenChoice.Main, "Main"), (ScreenChoice.Pointer, "Follow pointer"),
+        }, v => d.Screen = v)));
+        Add(ToggleRow("Budget alerts", null, d.Alerts, on => d.Alerts = on), 10);
+        Add(ToggleRow("Shortcut", HotKey.Keys, d.Hotkey, on => d.Hotkey = on), 6);
+        if (model.HotkeyConflict && d.Hotkey)
+            Add(new TextBlock { Text = "Shortcut is used by another app", FontSize = 11, Foreground = Theme.Warn }, 10);
 
         noteText = new TextBlock
         {
@@ -229,6 +237,28 @@ public sealed class SettingsPanel : Border
         OnClick(quit, () => Application.Current.Shutdown());
         bottom.Children.Add(quit);
         Add(bottom);
+    }
+
+    static UIElement ToggleRow(string label, string? hint, bool initial, Action<bool> set)
+    {
+        var row = new StackPanel { Orientation = Orientation.Horizontal };
+        row.Children.Add(Switch(initial, on =>
+        {
+            set(on);
+            return on;
+        }));
+        row.Children.Add(new TextBlock
+        {
+            Text = label, FontSize = 12, Foreground = Theme.White(0.8), Margin = new Thickness(8, 0, 0, 0),
+            VerticalAlignment = VerticalAlignment.Center,
+        });
+        if (hint != null)
+            row.Children.Add(new TextBlock
+            {
+                Text = hint, FontSize = 11, Foreground = Theme.White(0.45), Margin = new Thickness(8, 0, 0, 0),
+                VerticalAlignment = VerticalAlignment.Center,
+            });
+        return row;
     }
 
     string SidebarNote()

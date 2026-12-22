@@ -87,12 +87,42 @@ struct ModelPricing: Codable, Equatable, Identifiable, Sendable {
     var monthlyBudget: Double
     var visible: Bool = true
 
+    init(id: String, name: String, icon: String, colorIndex: Int, rates: Rates, longThreshold: Double? = nil,
+         longRates: Rates? = nil, monthlyBudget: Double, visible: Bool = true) {
+        self.id = id
+        self.name = name
+        self.icon = icon
+        self.colorIndex = colorIndex
+        self.rates = rates
+        self.longThreshold = longThreshold
+        self.longRates = longRates
+        self.monthlyBudget = monthlyBudget
+        self.visible = visible
+    }
+
+    /// `visible` may be missing in settings saved by older versions.
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decode(String.self, forKey: .id)
+        name = try c.decode(String.self, forKey: .name)
+        icon = try c.decode(String.self, forKey: .icon)
+        colorIndex = try c.decode(Int.self, forKey: .colorIndex)
+        rates = try c.decode(Rates.self, forKey: .rates)
+        longThreshold = try c.decodeIfPresent(Double.self, forKey: .longThreshold)
+        longRates = try c.decodeIfPresent(Rates.self, forKey: .longRates)
+        monthlyBudget = try c.decode(Double.self, forKey: .monthlyBudget)
+        visible = try c.decodeIfPresent(Bool.self, forKey: .visible) ?? true
+    }
+
     func cost(_ u: ModelUsage, multiplier: Double = 1) -> Double {
         u.standard.cost(rates.scaled(multiplier)) + u.long.cost((longRates ?? rates).scaled(multiplier))
     }
 }
 
 enum Catalog {
+    /// Raise when prices or names below change, so saved zero-rate entries get filled in once.
+    static let version = 3
+
     static let gptRates = Rates(8, 8, 8, 0.40, 40)
     static let gptLong = Rates(16, 16, 16, 0.80, 60)
     static let opus5Rates = Rates(5, 6.25, 10, 0.50, 25)
@@ -100,6 +130,10 @@ enum Catalog {
     /// List API prices (USD / MTok). Claude: platform.claude.com pricing page.
     /// GPT: third-party published rates for GPT-6.x Astra (edit in Settings if they change).
     static let models: [ModelPricing] = [
+        ModelPricing(id: "claude-opus-5-6", name: "Claude Opus 5.6", icon: "asterisk", colorIndex: 4,
+                     rates: Rates(4, 5, 8, 0.20, 20), monthlyBudget: 100),
+        ModelPricing(id: "claude-sonnet-5-6", name: "Claude Sonnet 5.6", icon: "asterisk", colorIndex: 6,
+                     rates: Rates(2, 2.5, 4, 0.10, 10), monthlyBudget: 100),
         ModelPricing(id: "claude-opus-5-5", name: "Claude Opus 5.5", icon: "asterisk", colorIndex: 3,
                      rates: Rates(4, 5, 8, 0.20, 20), monthlyBudget: 100),
         ModelPricing(id: "claude-sonnet-5-5", name: "Claude Sonnet 5.5", icon: "asterisk", colorIndex: 1,
@@ -124,6 +158,29 @@ enum Catalog {
         ModelPricing(id: "codex-auto-review", name: "Codex auto-review", icon: "hexagon", colorIndex: 6,
                      rates: gptRates, longThreshold: 272_000, longRates: gptLong, monthlyBudget: 100),
     ]
+
+    /// Older models: not listed, but priced when they turn up in the logs.
+    static let legacy: [ModelPricing] = {
+        func m(_ id: String, _ r: Rates) -> ModelPricing {
+            ModelPricing(id: id, name: prettyName(id), icon: "asterisk", colorIndex: 0, rates: r, monthlyBudget: 100)
+        }
+        let opus4 = Rates(5, 6.25, 10, 0.50, 25)
+        let opus41 = Rates(15, 18.75, 30, 1.50, 75)
+        let sonnet4 = Rates(3, 3.75, 6, 0.30, 15)
+        let list = [
+            m("claude-fable-5-1", Rates(10, 12.50, 20, 0.25, 50)),
+            m("claude-fable-5", Rates(10, 12.50, 20, 1, 50)),
+            m("claude-opus-4-7", opus4), m("claude-opus-4-6", opus4), m("claude-opus-4-5", opus4),
+            m("claude-opus-4-1", opus41), m("claude-opus-4", opus41),
+            m("claude-sonnet-4-6", sonnet4), m("claude-sonnet-4-5", sonnet4), m("claude-sonnet-4", sonnet4),
+        ]
+        return list.filter { l in !models.contains { $0.id == l.id } }
+    }()
+
+    /// The catalog entry for a model id, or its legacy entry.
+    static func known(_ id: String) -> ModelPricing? {
+        models.first { $0.id == id } ?? legacy.first { $0.id == id }
+    }
 
     /// Demo models from the original concept. Rates are "example rates", multiplied by the demo multiplier (10x).
     static let demoModels: [ModelPricing] = [
@@ -160,6 +217,10 @@ enum Catalog {
     }
 
     static func unknown(_ id: String, colorIndex: Int) -> ModelPricing {
+        if var k = legacy.first(where: { $0.id == id }) {
+            k.colorIndex = colorIndex
+            return k
+        }
         let icon = id.hasPrefix("claude") ? "asterisk" : (id.hasPrefix("gpt") || id.contains("codex") ? "hexagon" : "cpu")
         return ModelPricing(id: id, name: prettyName(id), icon: icon, colorIndex: colorIndex,
                             rates: .zero, monthlyBudget: 100)

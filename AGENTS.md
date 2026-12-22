@@ -48,9 +48,10 @@ Get-Process TokenUsage; Test-Path "$env:LOCALAPPDATA\Programs\TokenUsage\TokenUs
 
 ## 3. Tell the user how to use it
 
-- Move the pointer to the right edge of the main screen, a little above the middle. A sidebar of rings opens, one per model.
-- Hover a ring for spend and budget; click it to pin. The gear under the rings opens settings (data source, period, currency, rates, budgets, open at login, quit).
-- On Windows there is also a tray icon (possibly under the `^` arrow) with Settings and Quit.
+- Move the pointer to the right edge of the main screen, a little above the middle. A sidebar of rings opens, one per model. The shortcut Control-Option-Command-T (macOS) or Ctrl+Alt+Shift+T (Windows) opens it too.
+- Hover a ring for spend and budget; click it to pin. Click the total at the top for Insights: a chart, a forecast, and spend by model and project.
+- The gear under the rings opens settings (data source, period, currency, screen, rates, budgets, budget alerts, shortcut, open at login, quit).
+- On Windows there is also a tray icon (possibly under the `^` arrow) with Insights, Settings, Refresh and Quit.
 - Spend is an estimate at API list prices. It is not the bill for a Claude or ChatGPT subscription.
 
 ## Update

@@ -213,10 +213,19 @@ public sealed class Animator
 
     public void Forget(Spring s) => springs.Remove(s);
 
+    /// <summary>True when the system has animation effects off: springs jump straight to their targets.</summary>
+    public bool Instant;
+
     public void Set(Spring s, double target)
     {
         if (s.Target == target) return;
         s.Target = target;
+        if (Instant)
+        {
+            Snap(s, target);
+            Frame?.Invoke();
+            return;
+        }
         Kick();
     }
 

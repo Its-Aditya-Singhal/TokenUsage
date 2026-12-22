@@ -1,3 +1,4 @@
+import AppKit
 import SwiftUI
 
 enum Palette {
@@ -25,7 +26,8 @@ enum Fmt {
             f.maximumFractionDigits = 0
             return sign + symbol + (f.string(from: NSNumber(value: a.rounded())) ?? "\(Int(a))")
         }
-        return sign + symbol + String(format: "%.0fK", a / 1_000)
+        if a < 1_000_000 { return sign + symbol + String(format: "%.0fK", a / 1_000) }
+        return sign + symbol + String(format: "%.2fM", a / 1_000_000)
     }
 
     /// Shorter form for the ring labels.
@@ -33,7 +35,8 @@ enum Fmt {
         let a = abs(v)
         if a < 10 { return symbol + String(format: "%.2f", a) }
         if a < 1_000 { return symbol + String(format: "%.0f", a) }
-        return symbol + String(format: "%.1fK", a / 1_000)
+        if a < 1_000_000 { return symbol + String(format: a < 10_000 ? "%.1fK" : "%.0fK", a / 1_000) }
+        return symbol + String(format: "%.1fM", a / 1_000_000)
     }
 
     static func percent(_ f: Double) -> String {
@@ -56,8 +59,17 @@ enum Fmt {
     }
 }
 
+/// Motion that respects the system Reduce Motion setting.
+enum Motion {
+    static var reduced: Bool { NSWorkspace.shared.accessibilityDisplayShouldReduceMotion }
+    /// `full` normally, a short fade when Reduce Motion is on.
+    static func pick(_ full: Animation) -> Animation { reduced ? .easeOut(duration: 0.15) : full }
+}
+
 extension Color {
+    /// Over-budget and alert text.
+    static let statusRed = Color(red: 1, green: 0.45, blue: 0.45)
     static let panel = Color.black
-    static let dim = Color.white.opacity(0.45)
+    static let dim = Color.white.opacity(0.6)
     static let faint = Color.white.opacity(0.07)
 }
