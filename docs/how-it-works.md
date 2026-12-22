@@ -6,10 +6,10 @@ Token Usage reads the log files your coding agents already write, adds up the to
 
 | Tool | Files read | Override |
 | --- | --- | --- |
-| Claude Code | `~/.claude/projects/**/*.jsonl` | `CLAUDE_CONFIG_DIR` (comma-separated list; `projects/` under each is read too) |
+| Claude Code | `~/.claude/projects/**/*.jsonl` and `~/.config/claude/projects/**/*.jsonl` | `CLAUDE_CONFIG_DIR` (comma-separated list; `projects/` under each is read too) |
 | OpenAI Codex | `~/.codex/sessions/**/*.jsonl` and `~/.codex/archived_sessions/**/*.jsonl` | `CODEX_HOME` |
 
-Only files changed in the last 30 days are opened. The app keeps a small in-memory index per file (path, size, inode, how far it has read), so a rescan rereads only what was appended since last time. It rescans every 60 seconds, and right away when you switch to Live feed.
+Only files changed in the last 31 days are opened. The app keeps a small in-memory index per file (path, size, inode, how far it has read), so a refresh rereads only what was appended since last time. On macOS the newest logs are read first when the app starts, so the numbers appear while older logs are still loading. The system tells the app when a log changes (FSEvents on macOS, `FileSystemWatcher` on Windows), so there is no polling: new tokens show up within seconds, at most one refresh every 5 seconds while an agent is busy.
 
 ### Claude Code
 
@@ -51,7 +51,7 @@ cost = (input × input rate
 
 Some models charge more once a prompt gets long. Where a model has a long-context threshold, any request whose prompt (input plus cache writes plus cache hits) is above it is priced entirely at the long-context rates. The defaults ship with the list prices known at release; you can change any of them under **Token costs → Edit rates and token mix**.
 
-A model that appears in your logs but isn't in the built-in list is added automatically with a $0 price, so it shows up but costs nothing until you set its rates.
+Older Claude models that appear in your logs get their list price automatically. A model the app has never heard of is added with a $0 price, so it shows up but costs nothing until you set its rates.
 
 ## Budgets and periods
 
@@ -67,6 +67,25 @@ The ring shows spend divided by that scaled budget. It can pass 100%, in which c
 
 The sidebar shows up to six models, highest spend first. If nothing has been used yet in the current period, it shows the models you used in the last 30 days at 0% so the sidebar isn't empty.
 
+## Insights
+
+Click the total at the top of the sidebar to open Insights. Everything there is worked out on your computer from the same logs.
+
+| Figure | How it is worked out |
+| --- | --- |
+| Total | every visible model, not only the six in the sidebar |
+| Change | today: against yesterday up to the same time. 7 days: against the 7 days before. 30 days: not shown, because only 31 days of logs are read |
+| Forecast, today | spent so far, plus what you usually spend after this time of day on the active days of the last two weeks |
+| Forecast, 7 and 30 days | average per day so far, shown per 30 days or per day |
+| Cached | share of prompt tokens served from the cache, and what that saved against sending them uncached |
+| Projects | grouped by the working directory named in the log. Git worktrees count toward their project and temporary folders are grouped together. Folder names are read from the log text only; the folders themselves are never opened |
+
+**Copy image** puts a picture of the totals on the clipboard. It leaves out project names.
+
+## Budget alerts
+
+When a model passes 80% and again when it passes 100% of its budget for the period, a small card slides out of the tab for a few seconds. Each level is announced once, and again only after the model has dropped below 70%, for example the next day. Turn it off with **Budget alerts** in settings.
+
 ## Currency
 
 Spend is computed in US dollars and converted for display with a fixed rate per currency (defaults: 1 USD = 0.85 EUR, 0.75 GBP, 90 INR). The app does not fetch live exchange rates; edit the rate for the selected currency under **Token costs** if you want it exact. Budgets are set in US dollars and converted the same way.
@@ -81,7 +100,7 @@ Spend is computed in US dollars and converted for display with a fixed rate per 
 
 | | macOS | Windows |
 | --- | --- | --- |
-| Settings | user defaults, domain `app.tokenusage.TokenUsage` | `%APPDATA%\TokenUsage\settings.json` |
+| Settings and which alerts were shown | user defaults, domain `app.tokenusage.TokenUsage` | `%APPDATA%\TokenUsage` |
 | Open at login | Login Items (`SMAppService`) | `HKCU\Software\Microsoft\Windows\CurrentVersion\Run` |
 | Log index | memory only | memory only |
 

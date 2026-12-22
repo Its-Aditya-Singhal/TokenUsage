@@ -1,0 +1,28 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- Plain net8.0 on purpose: the engine files compile without WPF, so these tests run on any OS. -->
+  <PropertyGroup>
+    <TargetFramework>net8.0</TargetFramework>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <LangVersion>latest</LangVersion>
+    <RootNamespace>TokenUsage.Tests</RootNamespace>
+    <IsPackable>false</IsPackable>
+    <IsTestProject>true</IsTestProject>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Compile Include="..\TokenUsage\Core.cs" Link="Engine\Core.cs" />
+    <Compile Include="..\TokenUsage\LogScanner.cs" Link="Engine\LogScanner.cs" />
+    <Compile Include="..\TokenUsage\Analytics.cs" Link="Engine\Analytics.cs" />
+    <Compile Include="..\TokenUsage\Alerts.cs" Link="Engine\Alerts.cs" />
+    <Compile Include="..\TokenUsage\LogWatcher.cs" Link="Engine\LogWatcher.cs" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.NET.Test.Sdk" Version="17.11.1" />
+    <PackageReference Include="xunit" Version="2.9.2" />
+    <PackageReference Include="xunit.runner.visualstudio" Version="2.8.2" />
+  </ItemGroup>
+
+</Project>

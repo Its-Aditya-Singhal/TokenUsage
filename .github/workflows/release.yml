@@ -15,6 +15,9 @@ jobs:
     runs-on: macos-15
     steps:
       - uses: actions/checkout@v4
+      - name: Test
+        run: swift test
+        working-directory: macos
       - name: Build universal app
         run: ./macos/build.sh --universal
       - name: Zip
@@ -34,6 +37,9 @@ jobs:
       - uses: actions/setup-dotnet@v4
         with:
           dotnet-version: '8.0.x'
+      - name: Test
+        if: matrix.arch == 'x64'
+        run: dotnet test windows/TokenUsage.Tests/TokenUsage.Tests.csproj -c Release
       - name: Publish
         run: dotnet publish windows/TokenUsage/TokenUsage.csproj -c Release -r win-${{ matrix.arch }} -o out
       - name: Zip

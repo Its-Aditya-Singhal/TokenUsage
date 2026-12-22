@@ -2,7 +2,9 @@
 
 ## I can't find the widget
 
-It sits on the **right edge of the main screen**, a little above the middle, as a thin black tab. Move the pointer all the way to that edge. On macOS the main screen is the one with the menu bar; on Windows it is the primary display.
+It sits on the **right edge of the main screen**, a little above the middle, as a thin black tab. Move the pointer all the way to that edge. On macOS the main screen is the one with the menu bar; on Windows it is the primary display. If you use several screens, set **Screen** to **Follow pointer** in settings and it moves to whichever screen the pointer is on.
+
+Or press the shortcut: Control-Option-Command-T on macOS, Ctrl+Alt+Shift+T on Windows.
 
 Check it is running:
 
@@ -25,6 +27,14 @@ Switch to **Demo** to confirm the widget itself works.
 ## A model shows $0
 
 It isn't in the built-in price list, so it was added at $0. Set its prices under **Token costs → Edit rates and token mix** and press **Save**.
+
+## The shortcut does nothing
+
+Another app may already use it; settings then says "Shortcut is used by another app". Close that app or change its shortcut, then turn **Shortcut** off and on again. The Token Usage shortcut can't be changed.
+
+## I didn't get a budget alert
+
+Alerts appear only while the sidebar is closed and the data source is **Live feed**. Each level (80% and 100%) is shown once per model until its spend drops below 70% of the budget again.
 
 ## The numbers don't match my bill
 
@@ -58,7 +68,7 @@ Check the overflow area under the `^` arrow in the taskbar. You can drag the ico
 Quit the app first, then:
 
 - macOS: `defaults delete app.tokenusage.TokenUsage`
-- Windows: delete `%APPDATA%\TokenUsage\settings.json`
+- Windows: quit the app, then delete `settings.json` and `alerts.json` in `%APPDATA%\TokenUsage`
 
 ## Still stuck?
 

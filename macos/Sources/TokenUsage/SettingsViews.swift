@@ -66,7 +66,7 @@ struct SettingsPanel: View {
         } label: {
             Text(title)
                 .font(.system(size: 13, weight: .medium))
-                .foregroundStyle(model.settingsTab == tab ? Color.white : Color.white.opacity(0.4))
+                .foregroundStyle(model.settingsTab == tab ? Color.white : Color.white.opacity(0.6))
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -97,18 +97,32 @@ struct SidebarTab: View {
                 PillPicker(selection: $model.draft.currency,
                            options: CurrencyOption.all.map { ($0.code, "\($0.symbol) \($0.code)") })
             }
+            section("Screen") {
+                PillPicker(selection: $model.draft.screen, options: ScreenChoice.allCases.map { ($0, $0.title) })
+            }
             Text(note)
                 .font(.system(size: 11.5))
-                .foregroundStyle(Color.white.opacity(0.55))
+                .foregroundStyle(Color.white.opacity(0.6))
                 .fixedSize(horizontal: false, vertical: true)
                 .lineSpacing(2)
 
-            HStack {
-                Toggle("Open at login", isOn: $openAtLogin)
-                    .toggleStyle(.switch)
-                    .controlSize(.mini)
-                    .font(.system(size: 11))
-                    .foregroundStyle(Color.white.opacity(0.6))
+            VStack(spacing: 7) {
+                toggleRow("Budget alerts", isOn: $model.draft.alerts)
+                toggleRow("Shortcut", isOn: $model.draft.hotkey) {
+                    Text("⌃⌥⌘T")
+                        .font(.system(size: 10.5, weight: .medium))
+                        .foregroundStyle(Color.white.opacity(0.7))
+                        .padding(.horizontal, 6)
+                        .frame(height: 18)
+                        .background(RoundedRectangle(cornerRadius: 5, style: .continuous).fill(Color.white.opacity(0.1)))
+                }
+                if model.hotkeyConflict && model.settings.hotkey {
+                    Text("Shortcut is used by another app")
+                        .font(.system(size: 10.5))
+                        .foregroundStyle(Color.statusRed)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }
+                toggleRow("Open at login", isOn: $openAtLogin)
                     .onChange(of: openAtLogin) { _, on in
                         do {
                             if on { try SMAppService.mainApp.register() } else { try SMAppService.mainApp.unregister() }
@@ -116,14 +130,30 @@ struct SidebarTab: View {
                             openAtLogin = SMAppService.mainApp.status == .enabled
                         }
                     }
-                Spacer()
-                Button("Quit") { NSApp.terminate(nil) }
+                Button("Quit Token Usage") { NSApp.terminate(nil) }
                     .buttonStyle(.plain)
-                    .font(.system(size: 11, weight: .medium))
-                    .foregroundStyle(Color.white.opacity(0.5))
+                    .font(.system(size: 11.5, weight: .medium))
+                    .foregroundStyle(Color.white.opacity(0.75))
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.top, 3)
             }
             .padding(.top, 2)
         }
+    }
+
+    private func toggleRow<Extra: View>(_ title: String, isOn: Binding<Bool>, @ViewBuilder extra: () -> Extra = { EmptyView() }) -> some View {
+        HStack(spacing: 8) {
+            Text(title)
+                .font(.system(size: 11.5))
+                .foregroundStyle(Color.white.opacity(0.6))
+            extra()
+            Spacer()
+            Toggle(title, isOn: isOn)
+                .labelsHidden()
+                .toggleStyle(.switch)
+                .controlSize(.mini)
+        }
+        .frame(height: 18)
     }
 
     private var note: String {
@@ -148,7 +178,7 @@ struct SidebarTab: View {
 
     private func section<C: View>(_ title: String, @ViewBuilder _ content: () -> C) -> some View {
         VStack(alignment: .leading, spacing: 7) {
-            Text(title).font(.system(size: 11.5)).foregroundStyle(Color.white.opacity(0.55))
+            Text(title).font(.system(size: 11.5)).foregroundStyle(Color.white.opacity(0.6))
             content()
         }
     }
@@ -169,7 +199,7 @@ struct PillPicker<T: Hashable>: View {
                 } label: {
                     Text(options[i].1)
                         .font(.system(size: 12, weight: selected ? .semibold : .regular))
-                        .foregroundStyle(selected ? Color.white : Color.white.opacity(0.55))
+                        .foregroundStyle(selected ? Color.white : Color.white.opacity(0.6))
                         .lineLimit(1)
                         .minimumScaleFactor(0.8)
                         .frame(maxWidth: .infinity)
@@ -198,7 +228,7 @@ struct TokenCostsTab: View {
 
     var body: some View {
         let d = model.draft
-        let rows = model.rows(for: d)
+        let rows = model.allRows(for: d)
         let spent = rows.reduce(0) { $0 + $1.spent }
         let budget = rows.reduce(0) { $0 + $1.budget }
         VStack(alignment: .leading, spacing: 12) {
@@ -210,7 +240,7 @@ struct TokenCostsTab: View {
                     Text("Left").gridColumnAlignment(.trailing)
                 }
                 .font(.system(size: 11))
-                .foregroundStyle(Color.white.opacity(0.4))
+                .foregroundStyle(Color.white.opacity(0.6))
 
                 ForEach(rows) { r in
                     GridRow {
@@ -220,7 +250,7 @@ struct TokenCostsTab: View {
                         }
                         Text(Fmt.percent(r.fraction)).foregroundStyle(.white.opacity(0.7))
                         Text(Fmt.money(r.spent, d.symbol))
-                        Text(Fmt.money(r.left, d.symbol)).foregroundStyle(r.left < 0 ? Color(red: 1, green: 0.45, blue: 0.45) : .white)
+                        Text(Fmt.money(r.left, d.symbol)).foregroundStyle(r.left < 0 ? Color.statusRed : .white)
                     }
                     .font(.system(size: 12))
                 }
@@ -242,7 +272,7 @@ struct TokenCostsTab: View {
 
             Text(estimateNote(d))
                 .font(.system(size: 11))
-                .foregroundStyle(Color.white.opacity(0.45))
+                .foregroundStyle(Color.white.opacity(0.6))
                 .fixedSize(horizontal: false, vertical: true)
 
             Disclosure(title: "Token usage and unit prices", isOpen: $model.showUsageDetails) {
@@ -329,14 +359,14 @@ struct UsageDetails: View {
                             Text("")
                             Text("Input"); Text("Cache write"); Text("Cache hit"); Text("Output")
                         }
-                        .foregroundStyle(Color.white.opacity(0.35))
+                        .foregroundStyle(Color.white.opacity(0.6))
                         GridRow {
-                            Text("Tokens").foregroundStyle(Color.white.opacity(0.35))
+                            Text("Tokens").foregroundStyle(Color.white.opacity(0.6))
                             Text(Fmt.tokens(t.input)); Text(Fmt.tokens(t.cacheWrite))
                             Text(Fmt.tokens(t.cacheRead)); Text(Fmt.tokens(t.output))
                         }
                         GridRow {
-                            Text("$/MTok").foregroundStyle(Color.white.opacity(0.35))
+                            Text("$/MTok").foregroundStyle(Color.white.opacity(0.6))
                             Text(Fmt.rate(r.rates.input)); Text(Fmt.rate(r.rates.cacheWrite5m))
                             Text(Fmt.rate(r.rates.cacheRead)); Text(Fmt.rate(r.rates.output))
                         }
@@ -380,7 +410,7 @@ struct RateEditor: View {
             }
             Text("Rates are USD per million tokens. Cache write is the 5-minute rate; 1h writes and long-context surcharges keep their list prices.")
                 .font(.system(size: 10))
-                .foregroundStyle(Color.white.opacity(0.35))
+                .foregroundStyle(Color.white.opacity(0.6))
                 .fixedSize(horizontal: false, vertical: true)
         }
     }
@@ -456,7 +486,7 @@ struct NumberField: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 3) {
             if let label {
-                Text(label).font(.system(size: 9.5)).foregroundStyle(Color.white.opacity(0.4)).lineLimit(1)
+                Text(label).font(.system(size: 9.5)).foregroundStyle(Color.white.opacity(0.6)).lineLimit(1)
             }
             HStack(spacing: 2) {
                 TextField("", value: $value, format: .number.precision(.fractionLength(0...4)))

@@ -4,19 +4,22 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.Globalization;
 using System.IO;
+using System.Linq;
 using System.Text;
 using System.Text.Json;
 using System.Threading.Tasks;
 
 namespace TokenUsage;
 
-public readonly record struct UsageRecord(string Key, DateTime Date, string Model, TokenBucket Tokens);
+/// <param name="Project">Project path from the log's working directory; "" when unknown.</param>
+public readonly record struct UsageRecord(string Key, DateTime Date, string Model, TokenBucket Tokens, string Project = "");
 
 public sealed record ScanResult(List<UsageRecord> Records, int Files, TimeSpan Duration, bool Changed);
 
 /// <summary>
 /// Reads token usage from local Claude Code and Codex logs.
-/// Logs are append-only, so a file that grew is parsed only from where the last scan stopped.
+/// Logs are append-only, so a file that grew is parsed only from where the last scan stopped,
+/// and only its new records are folded into the merged list.
 /// </summary>
 public sealed class LogScanner
 {
@@ -32,17 +35,30 @@ public sealed class LogScanner
         public List<UsageRecord> Records = new();
         /// <summary>Codex: the model named by the latest turn_context, carried into appended lines.</summary>
         public string? CodexModel;
+        /// <summary>The first working directory seen in the file, cleaned.</summary>
+        public string? Project;
+        /// <summary>Earlier records were given a project after the fact, so the merged list is stale.</summary>
+        public bool Patched;
     }
 
     readonly record struct LogFile(string Path, Kind Kind, DateTime Mtime, long Size, DateTime Created);
 
     readonly object gate = new();
     readonly Dictionary<string, CachedFile> cache = new(StringComparer.OrdinalIgnoreCase);
-    List<UsageRecord> lastRecords = new();
+    // The merged, de-duplicated records and where each key sits in the list.
+    readonly List<UsageRecord> merged = new();
+    readonly Dictionary<string, int> index = new();
+    readonly Dictionary<string, string> projectNames = new(StringComparer.OrdinalIgnoreCase);
+    readonly Dictionary<string, string> modelNames = new();
+    List<UsageRecord> snapshot = new();
     bool hasScanned;
-    static readonly TimeSpan Window = TimeSpan.FromDays(31);
+    DateTime lastPrune = DateTime.UtcNow;
+    readonly TimeSpan window;
+    readonly string[] claudeRoots;
+    readonly string[] codexRoots;
 
     static readonly byte[][] ClaudeMarkers = { Encoding.UTF8.GetBytes("\"usage\"") };
+    static readonly byte[] CwdMarker = Encoding.UTF8.GetBytes("\"cwd\"");
     static readonly byte[][] CodexMarkers =
     {
         Encoding.UTF8.GetBytes("token_usage_record"),
@@ -50,62 +66,273 @@ public sealed class LogScanner
         Encoding.UTF8.GetBytes("\"session_meta\""),
     };
 
-    public Task<ScanResult> ScanAsync() => Task.Run(Scan);
+    /// <summary>Tests pass their own folders; the app passes nothing and reads the default ones.</summary>
+    public LogScanner(IEnumerable<string>? claudeRoots = null, IEnumerable<string>? codexRoots = null, TimeSpan? window = null)
+    {
+        this.claudeRoots = (claudeRoots ?? DefaultClaudeRoots()).ToArray();
+        this.codexRoots = (codexRoots ?? DefaultCodexRoots()).ToArray();
+        this.window = window ?? TimeSpan.FromDays(31);
+    }
 
-    ScanResult Scan()
+    /// <summary>The folders this scanner reads, whether or not they exist yet.</summary>
+    public IReadOnlyList<string> ScanRoots => claudeRoots.Concat(codexRoots).ToList();
+
+    static string Home => Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+
+    static List<string> DefaultClaudeRoots()
+    {
+        var home = Home;
+        var roots = new List<string>
+        {
+            Path.Combine(home, ".claude", "projects"),
+            Path.Combine(home, ".config", "claude", "projects"),
+        };
+        var configDirs = Environment.GetEnvironmentVariable("CLAUDE_CONFIG_DIR");
+        if (!string.IsNullOrWhiteSpace(configDirs))
+            foreach (var d in configDirs.Split(new[] { ',', ';' }, StringSplitOptions.RemoveEmptyEntries))
+                roots.Add(Path.Combine(d.Trim(), "projects"));
+        return roots;
+    }
+
+    static List<string> DefaultCodexRoots()
+    {
+        var codexHome = Environment.GetEnvironmentVariable("CODEX_HOME");
+        if (string.IsNullOrWhiteSpace(codexHome)) codexHome = Path.Combine(Home, ".codex");
+        return new List<string> { Path.Combine(codexHome, "sessions"), Path.Combine(codexHome, "archived_sessions") };
+    }
+
+    /// <summary>Folders that hold logs, whether or not they exist yet.</summary>
+    public static IReadOnlyList<string> Roots => DefaultClaudeRoots().Concat(DefaultCodexRoots()).ToList();
+
+    /// <summary>The project folder for a working directory: a worktree under .claude/worktrees belongs to its parent project.</summary>
+    public static string CleanProject(string cwd)
+    {
+        var s = cwd.Trim();
+        var flat = s.Replace('\\', '/');
+        var cut = flat.IndexOf("/.claude/worktrees", StringComparison.OrdinalIgnoreCase);
+        if (cut >= 0) s = s.Substring(0, cut);
+        return s.TrimEnd('/', '\\');
+    }
+
+    /// <param name="paths">Limits the scan to those files (folders are expanded); null looks at everything.</param>
+    public Task<ScanResult> ScanAsync(IReadOnlySet<string>? paths = null) => Task.Run(() => Scan(paths));
+
+    ScanResult Scan(IReadOnlySet<string>? paths)
     {
         lock (gate)
         {
             var sw = Stopwatch.StartNew();
-            var cutoff = DateTime.UtcNow - Window;
-            var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            var now = DateTime.UtcNow;
+            var cutoff = now - window;
             var changed = !hasScanned;
+            var rebuild = !hasScanned;
 
-            var files = LogFiles(cutoff);
-            foreach (var f in files)
+            if (paths == null || !hasScanned)
             {
-                seen.Add(f.Path);
-                if (cache.TryGetValue(f.Path, out var c) && c.Created == f.Created && f.Size >= c.Offset)
+                var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                foreach (var f in LogFiles(cutoff))
                 {
-                    if (c.Mtime == f.Mtime && c.Size == f.Size) continue;
-                    // Same file, grown: parse only the appended bytes.
-                    Parse(f, c);
+                    seen.Add(f.Path);
+                    Refresh(f, cutoff, ref changed, ref rebuild);
                 }
-                else
+                if (cache.Count != seen.Count)
                 {
-                    c = new CachedFile { Created = f.Created };
-                    Parse(f, c);
-                    cache[f.Path] = c;
+                    var stale = new List<string>();
+                    foreach (var k in cache.Keys) if (!seen.Contains(k)) stale.Add(k);
+                    foreach (var k in stale) cache.Remove(k);
+                    rebuild = true;
                 }
-                changed = true;
             }
-            if (cache.Count != seen.Count)
+            else
             {
-                var stale = new List<string>();
-                foreach (var k in cache.Keys) if (!seen.Contains(k)) stale.Add(k);
-                foreach (var k in stale) cache.Remove(k);
-                changed = true;
+                foreach (var p in paths) ScanPath(p, cutoff, ref changed, ref rebuild);
             }
 
-            if (changed)
+            // Records fall out of the window with time even when no file changes.
+            if (hasScanned && now - lastPrune > TimeSpan.FromHours(1)) rebuild = true;
+
+            if (rebuild)
             {
-                var merged = new Dictionary<string, UsageRecord>(lastRecords.Count + 256);
-                foreach (var c in cache.Values)
-                {
-                    foreach (var r in c.Records)
-                    {
-                        if (r.Date < cutoff) continue;
-                        // The same response is often logged more than once; keep the most complete copy.
-                        if (merged.TryGetValue(r.Key, out var old) && old.Tokens.Total >= r.Tokens.Total) continue;
-                        merged[r.Key] = r;
-                    }
-                }
-                lastRecords = new List<UsageRecord>(merged.Values);
-                hasScanned = true;
+                Rebuild(cutoff);
+                lastPrune = now;
+                changed = true;
             }
-            return new ScanResult(lastRecords, files.Count, sw.Elapsed, changed);
+            if (changed) snapshot = new List<UsageRecord>(merged);
+            hasScanned = true;
+            return new ScanResult(snapshot, cache.Count, sw.Elapsed, changed);
         }
     }
+
+    /// <summary>Looks at one file: new, grown, replaced or unchanged.</summary>
+    void Refresh(LogFile f, DateTime cutoff, ref bool changed, ref bool rebuild)
+    {
+        if (cache.TryGetValue(f.Path, out var c))
+        {
+            if (c.Created == f.Created && f.Size >= c.Offset)
+            {
+                if (c.Mtime == f.Mtime && c.Size == f.Size) return;
+                // Same file, grown: parse only the appended bytes and fold in just those records.
+                var before = c.Records.Count;
+                Parse(f, c);
+                changed = true;
+                if (c.Patched) { c.Patched = false; rebuild = true; }
+                else for (var i = before; i < c.Records.Count; i++) Add(c.Records[i], cutoff);
+            }
+            else
+            {
+                // Replaced: what we kept no longer describes the file.
+                c = new CachedFile { Created = f.Created };
+                Parse(f, c);
+                c.Patched = false;
+                cache[f.Path] = c;
+                changed = true;
+                rebuild = true;
+            }
+        }
+        else
+        {
+            c = new CachedFile { Created = f.Created };
+            Parse(f, c);
+            c.Patched = false;
+            cache[f.Path] = c;
+            changed = true;
+            for (var i = 0; i < c.Records.Count; i++) Add(c.Records[i], cutoff);
+        }
+    }
+
+    void ScanPath(string path, DateTime cutoff, ref bool changed, ref bool rebuild)
+    {
+        string full;
+        try { full = Path.GetFullPath(path); }
+        catch { return; }
+
+        if (Directory.Exists(full))
+        {
+            var options = new EnumerationOptions { RecurseSubdirectories = true, IgnoreInaccessible = true };
+            try
+            {
+                foreach (var fi in new DirectoryInfo(full).EnumerateFiles("*.jsonl", options))
+                    ScanFile(fi, cutoff, ref changed, ref rebuild);
+            }
+            catch (IOException) { }
+            catch (UnauthorizedAccessException) { }
+            return;
+        }
+
+        if (full.EndsWith(".jsonl", StringComparison.OrdinalIgnoreCase))
+        {
+            ScanFile(new FileInfo(full), cutoff, ref changed, ref rebuild);
+            return;
+        }
+
+        // A folder that is gone: forget every file that lived in it.
+        var prefix = Normalize(full) + "/";
+        var gone = new List<string>();
+        foreach (var k in cache.Keys)
+            if (Normalize(k).StartsWith(prefix, StringComparison.OrdinalIgnoreCase)) gone.Add(k);
+        foreach (var k in gone) cache.Remove(k);
+        if (gone.Count > 0) { changed = true; rebuild = true; }
+    }
+
+    void ScanFile(FileInfo fi, DateTime cutoff, ref bool changed, ref bool rebuild)
+    {
+        var kind = KindOf(fi.FullName);
+        if (kind == null) return;
+        LogFile? file = null;
+        try
+        {
+            // The file can disappear between these reads.
+            if (fi.Exists && fi.LastWriteTimeUtc >= cutoff)
+                file = new LogFile(fi.FullName, kind.Value, fi.LastWriteTimeUtc, fi.Length, fi.CreationTimeUtc);
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
+        if (file == null)
+        {
+            if (cache.Remove(fi.FullName)) { changed = true; rebuild = true; }
+            return;
+        }
+        Refresh(file.Value, cutoff, ref changed, ref rebuild);
+    }
+
+    static string Normalize(string p) => p.Replace('\\', '/').TrimEnd('/');
+
+    static bool IsUnder(string path, string root)
+    {
+        var r = Normalize(root);
+        return r.Length > 0 && Normalize(path).StartsWith(r + "/", StringComparison.OrdinalIgnoreCase);
+    }
+
+    /// <summary>Which kind of log a path is, or null when it is outside every known root.</summary>
+    Kind? KindOf(string path)
+    {
+        foreach (var r in claudeRoots) if (IsUnder(path, FullOrSelf(r))) return Kind.Claude;
+        foreach (var r in codexRoots) if (IsUnder(path, FullOrSelf(r))) return Kind.Codex;
+        return null;
+    }
+
+    static string FullOrSelf(string p)
+    {
+        try { return Path.GetFullPath(p); }
+        catch { return p; }
+    }
+
+    // MARK: merging
+
+    void Rebuild(DateTime cutoff)
+    {
+        merged.Clear();
+        index.Clear();
+        foreach (var c in cache.Values)
+            for (var i = 0; i < c.Records.Count; i++) Add(c.Records[i], cutoff);
+    }
+
+    /// <summary>The same response is often logged more than once; keep the most complete copy.</summary>
+    void Add(UsageRecord r, DateTime cutoff)
+    {
+        if (r.Date < cutoff) return;
+        if (index.TryGetValue(r.Key, out var at))
+        {
+            if (merged[at].Tokens.Total >= r.Tokens.Total) return;
+            merged[at] = r;
+            return;
+        }
+        index[r.Key] = merged.Count;
+        merged.Add(r);
+    }
+
+    string InternProject(string s)
+    {
+        if (projectNames.TryGetValue(s, out var v)) return v;
+        projectNames[s] = s;
+        return s;
+    }
+
+    string InternModel(string s)
+    {
+        if (modelNames.TryGetValue(s, out var v)) return v;
+        modelNames[s] = s;
+        return s;
+    }
+
+    /// <summary>Remembers the file's project and gives it to records read before it was known.</summary>
+    void SetProject(CachedFile c, string cwd)
+    {
+        var clean = CleanProject(cwd);
+        if (clean.Length == 0) return;
+        c.Project = InternProject(clean);
+        var patched = false;
+        for (var i = 0; i < c.Records.Count; i++)
+        {
+            var r = c.Records[i];
+            if (r.Project.Length != 0) continue;
+            c.Records[i] = r with { Project = c.Project };
+            patched = true;
+        }
+        if (patched) c.Patched = true;
+    }
+
+    UsageRecord Stamp(UsageRecord r, CachedFile c) =>
+        r with { Model = InternModel(r.Model), Project = c.Project ?? "" };
 
     void Parse(LogFile f, CachedFile c)
     {
@@ -113,13 +340,19 @@ public sealed class LogScanner
         {
             if (f.Kind == Kind.Claude)
             {
-                c.Offset = ForEachLine(f.Path, c.Offset, ClaudeMarkers, line =>
+                c.Offset = ForEachLine(f.Path, c.Offset, ClaudeMarkers, CwdMarker, () => c.Project == null, line =>
                 {
                     if (!TryParse(line, out var doc)) return false;
                     using (doc)
                     {
-                        var r = ClaudeRecord(doc!.RootElement);
-                        if (r != null) c.Records.Add(r.Value);
+                        var root = doc!.RootElement;
+                        if (c.Project == null)
+                        {
+                            var cwd = Str(root, "cwd");
+                            if (!string.IsNullOrEmpty(cwd)) SetProject(c, cwd);
+                        }
+                        var r = ClaudeRecord(root);
+                        if (r != null) c.Records.Add(Stamp(r.Value, c));
                     }
                     return true;
                 });
@@ -127,13 +360,15 @@ public sealed class LogScanner
             else
             {
                 var model = c.CodexModel;
-                c.Offset = ForEachLine(f.Path, c.Offset, CodexMarkers, line =>
+                string? cwd = null;
+                c.Offset = ForEachLine(f.Path, c.Offset, CodexMarkers, null, null, line =>
                 {
                     if (!TryParse(line, out var doc)) return false;
                     using (doc)
                     {
-                        var r = CodexRecord(doc!.RootElement, ref model);
-                        if (r != null) c.Records.Add(r.Value);
+                        var r = CodexRecord(doc!.RootElement, ref model, ref cwd);
+                        if (cwd != null && c.Project == null) SetProject(c, cwd);
+                        if (r != null) c.Records.Add(Stamp(r.Value, c));
                     }
                     return true;
                 });
@@ -162,23 +397,8 @@ public sealed class LogScanner
 
     // MARK: files
 
-    static List<LogFile> LogFiles(DateTime cutoff)
+    List<LogFile> LogFiles(DateTime cutoff)
     {
-        var home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
-        var claudeRoots = new List<string>
-        {
-            Path.Combine(home, ".claude", "projects"),
-            Path.Combine(home, ".config", "claude", "projects"),
-        };
-        var configDirs = Environment.GetEnvironmentVariable("CLAUDE_CONFIG_DIR");
-        if (!string.IsNullOrWhiteSpace(configDirs))
-            foreach (var d in configDirs.Split(new[] { ',', ';' }, StringSplitOptions.RemoveEmptyEntries))
-                claudeRoots.Add(Path.Combine(d.Trim(), "projects"));
-
-        var codexHome = Environment.GetEnvironmentVariable("CODEX_HOME");
-        if (string.IsNullOrWhiteSpace(codexHome)) codexHome = Path.Combine(home, ".codex");
-        var codexRoots = new[] { Path.Combine(codexHome, "sessions"), Path.Combine(codexHome, "archived_sessions") };
-
         var options = new EnumerationOptions { RecurseSubdirectories = true, IgnoreInaccessible = true };
         var outList = new List<LogFile>();
         var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
@@ -272,7 +492,7 @@ public sealed class LogScanner
     }
 
     /// <summary>Codex: token_usage_record lines carry per-response usage. input_tokens includes cached tokens.</summary>
-    static UsageRecord? CodexRecord(JsonElement root, ref string? current)
+    static UsageRecord? CodexRecord(JsonElement root, ref string? current, ref string? cwd)
     {
         if (!Obj(root, "payload", out var p)) return null;
         switch (Str(root, "type"))
@@ -282,6 +502,8 @@ public sealed class LogScanner
             {
                 var m = Str(p, "model");
                 if (!string.IsNullOrEmpty(m)) current = m;
+                var cw = Str(p, "cwd");
+                if (!string.IsNullOrEmpty(cw)) cwd ??= cw;
                 return null;
             }
             case "token_usage_record":
@@ -313,7 +535,8 @@ public sealed class LogScanner
     /// Calls body for each line after `from` that contains any of the markers; body returns whether the line was valid JSON.
     /// Returns the offset just past the last complete line, where the next incremental parse should start.
     /// </summary>
-    static long ForEachLine(string path, long from, byte[][] markers, Func<ReadOnlyMemory<byte>, bool> body)
+    static long ForEachLine(string path, long from, byte[][] markers, byte[]? probe, Func<bool>? probing,
+        Func<ReadOnlyMemory<byte>, bool> body)
     {
         using var fs = new FileStream(path, FileMode.Open, FileAccess.Read,
             FileShare.ReadWrite | FileShare.Delete, 1, FileOptions.SequentialScan);
@@ -331,6 +554,9 @@ public sealed class LogScanner
             var span = new ReadOnlySpan<byte>(buf, start, count);
             foreach (var m in markers)
                 if (span.IndexOf(new ReadOnlySpan<byte>(m)) >= 0) return body(new ReadOnlyMemory<byte>(buf, start, count));
+            // Lines without usage still carry the working directory until the file's project is known.
+            if (probe != null && probing != null && probing() && span.IndexOf(new ReadOnlySpan<byte>(probe)) >= 0)
+                return body(new ReadOnlyMemory<byte>(buf, start, count));
             return null;
         }
 

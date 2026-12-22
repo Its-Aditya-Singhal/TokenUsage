@@ -23,9 +23,13 @@
   <a href="AGENTS.md">For AI agents</a>
 </p>
 
-A thin black tab sits on the right edge of your main screen. Hover it and a sidebar of rings slides out, one per model, each showing how much of that model's budget you have used. Hover a ring for spend and what's left; click it to keep it open. The gear opens settings.
+A thin black tab sits on the right edge of your screen. Hover it and a sidebar of rings slides out, one per model, each showing how much of that model's budget you have used. Click the total for **Insights**: a chart of your spend, a forecast, and which models and projects it went to.
 
-It reads the local logs of **Claude Code** and **OpenAI Codex**, prices every request at API list rates, and never sends anything anywhere.
+<p align="center">
+  <img src="docs/images/demo.webp" alt="The tab opens into a sidebar of rings, a ring shows its card, and the total opens Insights" width="420">
+</p>
+
+It reads the local logs of **Claude Code** and **OpenAI Codex**, prices every request at API list rates, and never sends anything anywhere. It updates within seconds of a reply and does nothing while you aren't using it.
 
 ## Install
 
@@ -47,7 +51,7 @@ Open PowerShell (no admin needed) and run:
 irm https://raw.githubusercontent.com/Its-Aditya-Singhal/TokenUsage/main/install.ps1 | iex
 ```
 
-This installs to `%LOCALAPPDATA%\Programs\TokenUsage`, adds a Start menu entry and starts it. The app also has a tray icon with Settings and Quit.
+This installs to `%LOCALAPPDATA%\Programs\TokenUsage`, adds a Start menu entry and starts it. The app also has a tray icon with Insights, Settings, Refresh and Quit.
 
 ### Manual download
 
@@ -89,10 +93,29 @@ Paste this into Claude Code, Codex, Cursor or any agent that can run commands:
   </tr>
 </table>
 
-- **Open:** move the pointer to the right edge of your main screen, a little above the middle. Move away and it tucks back in.
+- **Open:** move the pointer to the right edge of your screen, a little above the middle. Move away and it tucks back in.
+- **Shortcut:** press <kbd>⌃</kbd><kbd>⌥</kbd><kbd>⌘</kbd><kbd>T</kbd> on macOS or <kbd>Ctrl</kbd><kbd>Alt</kbd><kbd>Shift</kbd><kbd>T</kbd> on Windows to open the sidebar and hold it open. Press it again, or Esc, to close.
 - **Details:** hover a ring to see what you've spent and what's left of its budget. Over budget turns the number red and shows how much over.
 - **Pin:** click a ring (or the pin on its card) to keep the sidebar open.
-- **Settings:** click the gear under the rings. On Windows the tray icon (possibly under the `^` arrow) also has Settings and Quit.
+- **Insights:** click the total at the top of the sidebar.
+- **Settings:** click the gear under the rings. On Windows the tray icon (possibly under the `^` arrow) also has Insights, Settings, Refresh and Quit.
+
+### Insights
+
+<p align="center"><img src="docs/images/insights.png" alt="Insights: total spend, change, forecast, a daily chart, models and projects" width="475"></p>
+
+- **Total and change** against the period before.
+- **Forecast** for the rest of the day, or per 30 days.
+- **Chart** by hour or by day. Hover a bar for its models.
+- **Cached** shows how much of your prompts came from the cache and what that saved.
+- **Models and projects** ranked by spend.
+- **Copy image** puts a shareable picture of the totals on the clipboard. It leaves out project names.
+
+### Budget alerts
+
+<p align="center"><img src="docs/images/alert.png" alt="A small card slides out of the tab: Sonnet 5.5 passed 80% of its budget" width="475"></p>
+
+When a model passes 80% and then 100% of its budget, a small card slides out of the tab for a few seconds. Turn it off under *Settings → Budget alerts*.
 
 ### What the rings show
 
@@ -115,11 +138,11 @@ The ring fills with the share of the model's budget used in the chosen period. E
 
 <table>
   <tr>
-    <td align="center" width="50%"><img src="docs/images/settings-sidebar.png" alt="Sidebar settings: ring labels, data source, period, currency, open at login"></td>
+    <td align="center" width="50%"><img src="docs/images/settings-sidebar.png" alt="Sidebar settings: ring labels, data source, period, currency, screen, alerts, shortcut, open at login"></td>
     <td align="center" width="50%"><img src="docs/images/settings-costs.png" alt="Token costs: per-model used, spent and left with a total"></td>
   </tr>
   <tr>
-    <td><b>Sidebar</b> · what the rings show, where the numbers come from (Demo, Manual, Live feed), the period (today, last 7 or 30 days), the currency, <i>Open at login</i> and <i>Quit</i>.</td>
+    <td><b>Sidebar</b> · what the rings show, where the numbers come from (Demo, Manual, Live feed), the period (today, last 7 or 30 days), the currency, which screen to use (main, or follow the pointer), budget alerts, the shortcut, <i>Open at login</i> and <i>Quit</i>.</td>
     <td><b>Token costs</b> · every model's share of budget, spend and what's left, with a total.</td>
   </tr>
   <tr>
@@ -138,7 +161,7 @@ Changes apply when you press **Save** (or Enter). Esc closes settings without sa
 
 | Mode | What it shows |
 | --- | --- |
-| Live feed (default) | Reads Claude Code logs (`~/.claude/projects`, plus `CLAUDE_CONFIG_DIR` if set) and Codex logs (`~/.codex/sessions` and `archived_sessions`, or `CODEX_HOME`). Rescans every 60 seconds and only rereads files that changed. |
+| Live feed (default) | Reads Claude Code logs (`~/.claude/projects`, plus `CLAUDE_CONFIG_DIR` if set) and Codex logs (`~/.codex/sessions` and `archived_sessions`, or `CODEX_HOME`). New usage appears within seconds: the app is told when a log changes and reads only what was added. |
 | Manual | Token counts you type in per model. |
 | Demo | Sample data with 10× example rates. |
 
@@ -178,6 +201,8 @@ dotnet run --project windows/TokenUsage
 dotnet publish windows/TokenUsage -c Release -r win-x64 -o out   # one self-contained TokenUsage.exe
 ```
 
+Tests: `swift test --package-path macos` and `dotnet test windows/TokenUsage.Tests`.
+
 | Folder | What's inside |
 | --- | --- |
 | `macos/` | Swift / SwiftUI app (AppKit panel, no dependencies) |
@@ -195,7 +220,7 @@ TOKENUSAGE_SNAPSHOT=/tmp/shots "$(swift build -c release --package-path macos --
 
 ## Privacy
 
-Everything stays on your computer. The app only reads log files and makes no network requests. Settings are stored in macOS user defaults (`app.tokenusage.TokenUsage`) or in `%APPDATA%\TokenUsage\settings.json` on Windows.
+Everything stays on your computer. The app only reads log files and makes no network requests. Settings are stored in macOS user defaults (`app.tokenusage.TokenUsage`) or in `%APPDATA%\TokenUsage` on Windows (`settings.json`, plus `alerts.json` for the alerts already shown).
 
 ## Credits
 

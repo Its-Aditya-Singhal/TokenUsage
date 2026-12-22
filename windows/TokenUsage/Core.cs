@@ -104,6 +104,9 @@ public sealed class ModelPricing
 
 public static class Catalog
 {
+    /// <summary>Raise when prices or names below change, so saved zero-rate entries get filled in once.</summary>
+    public const int Version = 2;
+
     static Rates Gpt() => new(8, 8, 8, 0.40, 40);
     static Rates GptLong() => new(16, 16, 16, 0.80, 60);
     static Rates Opus5() => new(5, 6.25, 10, 0.50, 25);
@@ -113,6 +116,8 @@ public static class Catalog
     {
         new("claude-opus-5-5", "Claude Opus 5.5", "asterisk", 3, new(4, 5, 8, 0.20, 20)),
         new("claude-sonnet-5-5", "Claude Sonnet 5.5", "asterisk", 1, new(2, 2.5, 4, 0.10, 10)),
+        new("claude-opus-5-6", "Claude Opus 5.6", "asterisk", 4, new(4, 5, 8, 0.20, 20)),
+        new("claude-sonnet-5-6", "Claude Sonnet 5.6", "asterisk", 6, new(2, 2.5, 4, 0.10, 10)),
         new("claude-fable-5-2", "Claude Fable 5.2", "asterisk", 7, new(8, 10, 16, 0.20, 40)),
         new("claude-haiku-5-5", "Claude Haiku 5.5", "asterisk", 2, new(0.10, 0.125, 0.20, 0.01, 0.50),
             longThreshold: 100_000, longRates: new(0.50, 0.625, 1, 0.05, 2.50)),
@@ -124,6 +129,68 @@ public static class Catalog
         new("gpt-6.2-astra", "GPT-6.2 Astra", "hexagon", 4, Gpt(), longThreshold: 272_000, longRates: GptLong()),
         new("codex-auto-review", "Codex auto-review", "hexagon", 6, Gpt(), longThreshold: 272_000, longRates: GptLong()),
     };
+
+    /// <summary>Older models: not listed by default, filled in on demand when one shows up in the logs.</summary>
+    public static List<ModelPricing> Legacy()
+    {
+        var older = new List<ModelPricing>
+        {
+            Old("claude-fable-5-1", new(10, 12.5, 20, 0.25, 50)),
+            Old("claude-fable-5", new(10, 12.5, 20, 1, 50)),
+            Old("claude-opus-4-7", Opus5()),
+            Old("claude-opus-4-6", Opus5()),
+            Old("claude-opus-4-5", Opus5()),
+            Old("claude-opus-4-1", new(15, 18.75, 30, 1.50, 75)),
+            Old("claude-opus-4", new(15, 18.75, 30, 1.50, 75)),
+            Old("claude-sonnet-4-6", new(3, 3.75, 6, 0.30, 15)),
+            Old("claude-sonnet-4-5", new(3, 3.75, 6, 0.30, 15)),
+            Old("claude-sonnet-4", new(3, 3.75, 6, 0.30, 15)),
+        };
+        var current = Models();
+        older.RemoveAll(o => current.Any(c => c.Id == o.Id));
+        return older;
+    }
+
+    static ModelPricing Old(string id, Rates rates) => new(id, PrettyName(id), "asterisk", 0, rates);
+
+    /// <summary>A fresh copy of the catalog or legacy entry for this model id (a date suffix is ignored), or null.</summary>
+    public static ModelPricing? Known(string id)
+    {
+        var key = Normalize(id);
+        foreach (var m in Models()) if (m.Id == key) return m;
+        foreach (var m in Legacy()) if (m.Id == key) return m;
+        return null;
+    }
+
+    /// <summary>
+    /// Brings saved settings up to this catalog: zero-rate models get name, icon and rates from the catalog (budget,
+    /// visibility and colour stay), models the user priced are left alone, missing catalog models are added.
+    /// </summary>
+    public static Settings Upgrade(Settings s)
+    {
+        s.Models ??= new List<ModelPricing>();
+        s.DemoModels ??= DemoModels();
+        s.ManualTokens ??= new Dictionary<string, TokenBucket>();
+        s.Fx ??= new Dictionary<string, double> { ["USD"] = 1 };
+        if (s.CatalogVersion < Version)
+        {
+            foreach (var m in s.Models)
+            {
+                if (m.Rates != null && !m.Rates.IsZero) continue;
+                var k = Known(m.Id);
+                if (k == null) continue;
+                m.Name = k.Name;
+                m.Icon = k.Icon;
+                m.Rates = k.Rates;
+                m.LongThreshold = k.LongThreshold;
+                m.LongRates = k.LongRates;
+            }
+        }
+        foreach (var c in Models())
+            if (!s.Models.Any(x => x.Id == c.Id)) s.Models.Add(c);
+        s.CatalogVersion = Version;
+        return s;
+    }
 
     /// <summary>Demo models. Rates are example rates, multiplied by the demo multiplier (10x).</summary>
     public static List<ModelPricing> DemoModels() => new()
@@ -154,6 +221,12 @@ public static class Catalog
 
     public static ModelPricing Unknown(string id, int colorIndex)
     {
+        var known = Known(id);
+        if (known != null)
+        {
+            known.ColorIndex = colorIndex;
+            return known;
+        }
         var icon = id.StartsWith("claude") ? "asterisk" : (id.StartsWith("gpt") || id.Contains("codex") ? "hexagon" : "cpu");
         return new ModelPricing(id, PrettyName(id), icon, colorIndex, Rates.Zero);
     }
@@ -222,6 +295,9 @@ public static class Currency
     }
 }
 
+/// <summary>Which screen the widget lives on.</summary>
+public enum ScreenChoice { Main, Pointer }
+
 public sealed class Settings
 {
     public RingDisplay RingDisplay { get; set; } = RingDisplay.Percent;
@@ -234,11 +310,20 @@ public sealed class Settings
     public List<ModelPricing> Models { get; set; } = Catalog.Models();
     public List<ModelPricing> DemoModels { get; set; } = Catalog.DemoModels();
     public Dictionary<string, TokenBucket> ManualTokens { get; set; } = new();
+    /// <summary>Slide a card out of the tab when a model passes 80% and 100% of its budget.</summary>
+    public bool Alerts { get; set; } = true;
+    /// <summary>Global shortcut Ctrl+Alt+Shift+T.</summary>
+    public bool Hotkey { get; set; } = true;
+    public ScreenChoice Screen { get; set; } = ScreenChoice.Main;
+    /// <summary>The first-run hint was shown.</summary>
+    public bool Welcomed { get; set; }
+    /// <summary>Catalog.Version the saved models were last brought up to. Absent in 1.0, which is version 1.</summary>
+    public int CatalogVersion { get; set; } = 1;
 
     [JsonIgnore] public string Symbol => TokenUsage.Currency.Symbol(Currency);
     [JsonIgnore] public double Rate => Currency == "USD" ? 1 : (Fx.TryGetValue(Currency, out var v) ? v : 1);
 
-    static readonly JsonSerializerOptions Options = new()
+    internal static readonly JsonSerializerOptions Options = new()
     {
         WriteIndented = true,
         PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
@@ -251,43 +336,59 @@ public sealed class Settings
 
     public bool SameAs(Settings other) => ToJson() == other.ToJson();
 
-    static string FilePath => Path.Combine(
+    /// <summary>%APPDATA%\TokenUsage\settings.json. Settable so tests never touch the real profile.</summary>
+    public static string FilePath { get; set; } = Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "TokenUsage", "settings.json");
 
-    public static Settings Load()
+    public static Settings Load(string? path = null)
     {
-        var s = new Settings();
+        path ??= FilePath;
+        Settings s;
         try
         {
-            if (File.Exists(FilePath))
-            {
-                var saved = JsonSerializer.Deserialize<Settings>(File.ReadAllText(FilePath), Options);
-                if (saved != null)
-                {
-                    s = saved;
-                    // Pick up catalog models added in newer versions.
-                    foreach (var m in Catalog.Models())
-                        if (!s.Models.Any(x => x.Id == m.Id)) s.Models.Add(m);
-                }
-            }
+            s = File.Exists(path)
+                ? JsonSerializer.Deserialize<Settings>(ReadWithRetry(path), Options) ?? new Settings()
+                : new Settings();
         }
         catch
         {
-            // Unreadable settings: start from the defaults.
+            // Unreadable settings: keep a copy so nothing is lost, and start from the defaults.
+            try { File.Copy(path, path + ".bad", true); } catch { }
+            s = new Settings();
         }
-        return s;
+        return Catalog.Upgrade(s);
     }
 
-    public void Save()
+    /// <summary>A virus scanner or backup can hold the file for a moment at sign-in; try once more before giving up.</summary>
+    static string ReadWithRetry(string path)
     {
         try
         {
-            Directory.CreateDirectory(Path.GetDirectoryName(FilePath)!);
-            File.WriteAllText(FilePath, ToJson());
+            return File.ReadAllText(path);
+        }
+        catch (IOException)
+        {
+            System.Threading.Thread.Sleep(100);
+            return File.ReadAllText(path);
+        }
+    }
+
+    /// <summary>Writes a temp file next to the target, then swaps it in, so a crash never leaves half a file.</summary>
+    public void Save(string? path = null)
+    {
+        path ??= FilePath;
+        var tmp = path + ".tmp";
+        try
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(path))!);
+            File.WriteAllText(tmp, ToJson());
+            if (File.Exists(path)) File.Replace(tmp, path, null);
+            else File.Move(tmp, path);
         }
         catch
         {
             // Not fatal: the settings stay in memory.
+            try { File.Delete(tmp); } catch { }
         }
     }
 }
@@ -332,4 +433,53 @@ public static class Fmt
     }
 
     public static string Count(int n) => n.ToString("N0", C);
+
+    /// <summary>Axis labels: $0, $2.5, $120, $1.2K.</summary>
+    public static string MoneyAxis(double v, string symbol)
+    {
+        var a = Math.Abs(v);
+        if (a < 0.005) return symbol + "0";
+        if (a < 10) return symbol + a.ToString("0.#", C);
+        if (a < 1_000) return symbol + a.ToString("0", C);
+        return symbol + (a / 1_000).ToString(a < 10_000 ? "0.0" : "0", C) + "K";
+    }
+
+    /// <summary>"▲ 12%" or "▼ 8%" against the previous stretch; null when there is nothing to compare with.</summary>
+    public static string? Change(double current, double? previous)
+    {
+        if (previous is not double p || p <= 0) return null;
+        var pct = (int)Math.Round((current - p) / p * 100, MidpointRounding.AwayFromZero);
+        if (pct == 0) return "No change";
+        return (pct > 0 ? "▲ " : "▼ ") + Math.Abs(pct).ToString(C) + "%";
+    }
+
+    /// <summary>The words after the change: "vs yesterday by now", "vs previous 7 days".</summary>
+    public static string ChangeLabel(Period p) => p switch
+    {
+        Period.Today => "vs yesterday by now",
+        Period.Week => "vs previous 7 days",
+        _ => "",
+    };
+
+    /// <summary>"On pace for $42 today", "≈ $380 / 30 days", "≈ $12 / day".</summary>
+    public static string ForecastLine(Forecast f, string symbol) => f.Kind switch
+    {
+        ForecastKind.EndOfDay => $"On pace for {MoneyShort(f.Value, symbol)} today",
+        ForecastKind.Per30Days => $"≈ {MoneyShort(f.Value, symbol)} / 30 days",
+        _ => $"≈ {MoneyShort(f.Value, symbol)} / day",
+    };
+
+    /// <summary>Tooltip title of a chart bar: the hour for today, the date otherwise.</summary>
+    public static string SlotTitle(Slot s, Period p) =>
+        p == Period.Today ? s.Start.ToString("t", CultureInfo.CurrentCulture) : s.Start.ToString("ddd d MMM", CultureInfo.CurrentCulture);
+
+    /// <summary>"Just now", "5 min ago", "2 h ago", "3 d ago".</summary>
+    public static string Ago(DateTime utc, DateTime nowUtc)
+    {
+        var d = nowUtc - utc;
+        if (d.TotalSeconds < 60) return "Just now";
+        if (d.TotalMinutes < 60) return $"{(int)d.TotalMinutes} min ago";
+        if (d.TotalHours < 48) return $"{(int)d.TotalHours} h ago";
+        return $"{(int)d.TotalDays} d ago";
+    }
 }

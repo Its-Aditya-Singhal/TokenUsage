@@ -5,6 +5,7 @@ let package = Package(
     name: "TokenUsage",
     platforms: [.macOS(.v14)],
     targets: [
-        .executableTarget(name: "TokenUsage", path: "Sources/TokenUsage")
+        .executableTarget(name: "TokenUsage", path: "Sources/TokenUsage"),
+        .testTarget(name: "TokenUsageTests", dependencies: ["TokenUsage"], path: "Tests/TokenUsageTests"),
     ]
 )

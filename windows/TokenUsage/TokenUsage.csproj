@@ -13,7 +13,7 @@
     <AssemblyName>TokenUsage</AssemblyName>
     <StartupObject>TokenUsage.Program</StartupObject>
     <ApplicationManifest>app.manifest</ApplicationManifest>
-    <Version>1.0.0</Version>
+    <Version>2.0.0</Version>
     <Product>Token Usage</Product>
     <Description>AI token spend at the edge of your screen</Description>
     <InvariantGlobalization>true</InvariantGlobalization>
