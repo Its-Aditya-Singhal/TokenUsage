@@ -17,7 +17,7 @@ public sealed class UsageRow
     public double Budget;
     /// <summary>Effective USD/MTok rates used for the estimate.</summary>
     public Rates Rates = Rates.Zero;
-    public int Requests;
+    public int Requests => Usage.Requests;
 
     public double Left => Budget - Spent;
     public double Fraction => Budget > 0 ? Spent / Budget : 0;

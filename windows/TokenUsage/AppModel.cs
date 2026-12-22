@@ -539,7 +539,7 @@ public sealed class AppModel : IDisposable
                     {
                         Id = m.Id, Name = m.Name, Icon = m.Icon, ColorIndex = m.ColorIndex, Usage = usage,
                         Spent = m.Cost(usage, s.DemoMultiplier), Budget = m.MonthlyBudget * days / 30,
-                        Rates = m.Rates.Scaled(s.DemoMultiplier), Requests = usage.Requests,
+                        Rates = m.Rates.Scaled(s.DemoMultiplier),
                     };
                 }).ToList();
 
@@ -579,7 +579,7 @@ public sealed class AppModel : IDisposable
     {
         Id = m.Id, Name = m.Name, Icon = m.Icon, ColorIndex = m.ColorIndex, Usage = u,
         Spent = m.Cost(u) * s.Rate, Budget = m.MonthlyBudget * days / 30 * s.Rate,
-        Rates = m.Rates, Requests = u.Requests,
+        Rates = m.Rates,
     };
 
     /// <summary>Models whose rates can be edited for the draft's mode.</summary>
